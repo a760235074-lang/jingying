@@ -534,7 +534,8 @@ function timeHistory(sid, item) {
 }
 const swBlock = (hint, lap) => `<div class="sw"><div class="sw-d" id="sw-d">0.00</div>
   <div class="sw-row"><button type="button" class="btn sw-go${lap ? ' lap' : ''}" id="sw-go">開始計時</button><button type="button" class="btn ghost" id="sw-re">歸零</button></div>
-  <div class="sw-hint" id="sw-hint">${hint}</div></div>`;
+  <div class="sw-hint" id="sw-hint">${hint}</div>
+  <div class="sw-key" id="sw-key">可用藍牙遙控器、翻頁器或鍵盤按鍵：Enter／空白／下一頁 = ${lap ? '開始、記一筆' : '開始、停止'}${lap ? '；上一頁／Esc = 結束' : ''}</div></div>`;
 // o 可以是 onStop 函式，或 { onStop, onLap, onStart, onReset }。
 // 有 onLap 時是「連續記錄」：計時中每按一次大按鈕就記一筆，時間繼續跑，按「結束」才停。
 function stopwatch(sh, o) {
@@ -547,6 +548,7 @@ function stopwatch(sh, o) {
   const idle = label => { run = false; unlock(); go.textContent = label; go.classList.remove('run'); re.textContent = '歸零'; };
   const tick = () => { if (!run) return; if (!d.isConnected) { run = false; unlock(); return; } d.textContent = fmt((Date.now() - t0) / 1000); requestAnimationFrame(tick); };
   const start = () => {
+    try { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); } catch (_) {}
     t0 = Date.now(); run = true; n = 0; go.classList.add('run'); go.textContent = lap ? '記一筆' : '停止'; if (lap) re.textContent = '結束';
     // 計時中不要讓螢幕自動關閉（不支援的手機會略過）
     try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { if (run) lock = l; else l.release(); }).catch(() => {}); } catch (_) {}
@@ -557,6 +559,22 @@ function stopwatch(sh, o) {
   // 手指一碰到就算，不等放開，計時比較準；鍵盤操作走 click
   go.addEventListener('pointerdown', e => { e.preventDefault(); press(); });
   go.addEventListener('click', e => { if (e.detail === 0) press(); });
+  // 藍牙遙控器／翻頁器／鍵盤：它們送出的是一般按鍵，網頁收得到（手機音量鍵網頁收不到）
+  const keyEl = $('#sw-key', sh);
+  const GO = ['Enter', 'NumpadEnter', ' ', 'Spacebar', 'ArrowRight', 'ArrowDown', 'PageDown', 'MediaPlayPause', 'MediaTrackNext', 'Camera'];
+  const END = ['ArrowLeft', 'ArrowUp', 'PageUp', 'Escape', 'MediaTrackPrevious'];
+  const onKey = e => {
+    if (!go.isConnected) { document.removeEventListener('keydown', onKey, true); unlock(); return; }
+    if (e.repeat) { e.preventDefault(); return; }
+    const k = e.key, tag = (e.target && e.target.tagName) || '';
+    const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(tag) && e.target !== go;
+    if (keyEl) keyEl.textContent = '收到按鍵：' + (k === ' ' ? '空白鍵' : k);
+    // 在輸入框打字時：空白、方向鍵照常打字；Enter／下一頁還是給碼錶用（秒數欄按 Enter 保留原本的送出）
+    if (inField && !run && (!['Enter', 'NumpadEnter', 'PageDown', 'MediaPlayPause', 'MediaTrackNext', 'Camera'].includes(k) || e.target.classList.contains('tin'))) return;
+    if (GO.includes(k)) { e.preventDefault(); e.stopPropagation(); press(); }
+    else if (END.includes(k) && run) { e.preventDefault(); e.stopPropagation(); if (lap) stop(); else stop(); }
+  };
+  document.addEventListener('keydown', onKey, true);
   re.onclick = () => { if (run && lap) stop(); else { d.textContent = '0.00'; idle('開始計時'); if (o.onReset) o.onReset(); } };
 }
 function timeForm(rec, o = {}) {
